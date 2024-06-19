@@ -55,17 +55,19 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/jfk9w-go/tinkoff-api/authorizer.go (0.0%)</option>
+				<option value="file0">github.com/jfk9w-go/tinkoff-api/auth_flow.go (0.0%)</option>
 				
-				<option value="file1">github.com/jfk9w-go/tinkoff-api/client.go (0.0%)</option>
+				<option value="file1">github.com/jfk9w-go/tinkoff-api/authorizer.go (0.0%)</option>
 				
-				<option value="file2">github.com/jfk9w-go/tinkoff-api/common.go (0.0%)</option>
+				<option value="file2">github.com/jfk9w-go/tinkoff-api/client.go (0.0%)</option>
 				
-				<option value="file3">github.com/jfk9w-go/tinkoff-api/example/main.go (0.0%)</option>
+				<option value="file3">github.com/jfk9w-go/tinkoff-api/common.go (0.0%)</option>
 				
-				<option value="file4">github.com/jfk9w-go/tinkoff-api/invest.go (0.0%)</option>
+				<option value="file4">github.com/jfk9w-go/tinkoff-api/example/main.go (0.0%)</option>
 				
-				<option value="file5">github.com/jfk9w-go/tinkoff-api/retry.go (0.0%)</option>
+				<option value="file5">github.com/jfk9w-go/tinkoff-api/invest.go (0.0%)</option>
+				
+				<option value="file6">github.com/jfk9w-go/tinkoff-api/retry.go (0.0%)</option>
 				
 				</select>
 			</div>
@@ -80,6 +82,164 @@
 		<div id="content">
 		
 		<pre class="file" id="file0" style="display: none">package tinkoff
+
+import (
+        "context"
+
+        "github.com/pkg/errors"
+        "github.com/tebeka/selenium"
+)
+
+func withSession(ctx context.Context, session *Session) context.Context <span class="cov0" title="0">{
+        return context.WithValue(ctx, Session{}, session)
+}</span>
+
+func getSession(ctx context.Context) *Session <span class="cov0" title="0">{
+        if session, ok := ctx.Value(Session{}).(*Session); ok </span><span class="cov0" title="0">{
+                return session
+        }</span>
+
+        <span class="cov0" title="0">return nil</span>
+}
+
+// AuthFlow обозначает способ аутентификации.
+type AuthFlow interface {
+        authorize(ctx context.Context, client *Client, authorizer Authorizer) (*Session, error)
+}
+
+// ApiAuthFlow производит аутентификацию с помощью вызовов API.
+// В начале июня 2024 Тинькофф что-то поменял, и теперь не срабатывает подтверждение СМС-кодом (не хватает каких-то полей).
+// Несмотря на то, что этот способ аутентификации сейчас не работает, он все еще остается дефолтным в клиенте для обратной
+// совместимости, и все еще остается в коде на случай потенциальной починки в будущем.
+var ApiAuthFlow AuthFlow = &amp;apiAuthFlow{}
+
+type apiAuthFlow struct{}
+
+func (f *apiAuthFlow) authorize(ctx context.Context, c *Client, authorizer Authorizer) (*Session, error) <span class="cov0" title="0">{
+        var session *Session
+        if resp, err := executeCommon(ctx, c, sessionIn{}); err != nil </span><span class="cov0" title="0">{
+                return nil, errors.Wrap(err, "get new sessionid")
+        }</span> else<span class="cov0" title="0"> {
+                session = &amp;Session{ID: resp.Payload}
+                ctx = withSession(ctx, session)
+        }</span>
+
+        <span class="cov0" title="0">if resp, err := executeCommon(ctx, c, phoneSignUpIn{Phone: c.credential.Phone}); err != nil </span><span class="cov0" title="0">{
+                return nil, errors.Wrap(err, "phone sign up")
+        }</span> else<span class="cov0" title="0"> {
+                code, err := authorizer.GetConfirmationCode(ctx, c.credential.Phone)
+                if err != nil </span><span class="cov0" title="0">{
+                        return nil, errors.Wrap(err, "get confirmation code")
+                }</span>
+
+                <span class="cov0" title="0">if _, err := executeCommon(ctx, c, confirmIn{
+                        InitialOperation:       "sign_up",
+                        InitialOperationTicket: resp.OperationTicket,
+                        ConfirmationData:       confirmationData{SMSBYID: code},
+                }); err != nil </span><span class="cov0" title="0">{
+                        return nil, errors.Wrap(err, "submit confirmation code")
+                }</span>
+        }
+
+        <span class="cov0" title="0">if _, err := executeCommon(ctx, c, passwordSignUpIn{Password: c.credential.Password}); err != nil </span><span class="cov0" title="0">{
+                return nil, errors.Wrap(err, "password sign up")
+        }</span>
+
+        <span class="cov0" title="0">if _, err := executeCommon(ctx, c, levelUpIn{}); err != nil </span><span class="cov0" title="0">{
+                return nil, errors.Wrap(err, "level up")
+        }</span>
+
+        <span class="cov0" title="0">return session, nil</span>
+}
+
+// SeleniumAuthFlow производит аутентификацию с помощью Selenium.
+// Вероятно, самый оптимальный способ с точки зрения поддержки и дальнейших доработок.
+type SeleniumAuthFlow struct {
+        Capabilities selenium.Capabilities
+        URLPrefix    string
+}
+
+func (f *SeleniumAuthFlow) authorize(ctx context.Context, c *Client, authorizer Authorizer) (*Session, error) <span class="cov0" title="0">{
+        driver, err := selenium.NewRemote(f.Capabilities, f.URLPrefix)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, errors.Wrap(err, "create remote")
+        }</span>
+
+        <span class="cov0" title="0">defer driver.Close()
+
+        if err := driver.MaximizeWindow(""); err != nil </span><span class="cov0" title="0">{
+                return nil, errors.Wrap(err, "maximize window")
+        }</span>
+
+        <span class="cov0" title="0">if err := driver.Get("https://tinkoff.ru/auth/login"); err != nil </span><span class="cov0" title="0">{
+                return nil, errors.Wrap(err, "open login page")
+        }</span>
+
+        <span class="cov0" title="0">var complete bool
+        steps := map[string]func(el selenium.WebElement) error{
+                "//input[@automation-id='phone-input']":    func(el selenium.WebElement) error </span><span class="cov0" title="0">{ return el.SendKeys(c.credential.Phone + selenium.EnterKey) }</span>,
+                "//input[@automation-id='password-input']": func(el selenium.WebElement) error <span class="cov0" title="0">{ return el.SendKeys(c.credential.Password + selenium.EnterKey) }</span>,
+                "//input[@automation-id='otp-input']": func(el selenium.WebElement) error <span class="cov0" title="0">{
+                        code, err := authorizer.GetConfirmationCode(ctx, c.credential.Phone)
+                        if err != nil </span><span class="cov0" title="0">{
+                                return errors.Wrap(err, "get confirmation code")
+                        }</span>
+
+                        <span class="cov0" title="0">return el.SendKeys(code)</span>
+                },
+                "//button[@automation-id='cancel-button']": func(el selenium.WebElement) error <span class="cov0" title="0">{ return el.Click() }</span>,
+                "//a[@href='/new-product/']":               func(_ selenium.WebElement) error <span class="cov0" title="0">{ complete = true; return nil }</span>,
+        }
+
+        <span class="cov0" title="0">for !complete </span><span class="cov0" title="0">{
+                if err := driver.Wait(func(wd selenium.WebDriver) (bool, error) </span><span class="cov0" title="0">{
+                        select </span>{
+                        case &lt;-ctx.Done():<span class="cov0" title="0">
+                                return false, ctx.Err()</span>
+                        default:<span class="cov0" title="0"></span>
+                        }
+
+                        <span class="cov0" title="0">for xpath, handle := range steps </span><span class="cov0" title="0">{
+                                elements, err := driver.FindElements(selenium.ByXPATH, xpath)
+                                if err != nil </span><span class="cov0" title="0">{
+                                        return false, errors.Wrapf(err, "find xpath '%s'", xpath)
+                                }</span>
+
+                                <span class="cov0" title="0">for _, element := range elements </span><span class="cov0" title="0">{
+                                        displayed, err := element.IsDisplayed()
+                                        if err != nil </span><span class="cov0" title="0">{
+                                                return false, errors.Wrapf(err, "xpath '%s' is displayed", xpath)
+                                        }</span>
+
+                                        <span class="cov0" title="0">if displayed </span><span class="cov0" title="0">{
+                                                if err := handle(element); err != nil </span><span class="cov0" title="0">{
+                                                        return false, errors.Wrapf(err, "handle xpath '%s'", xpath)
+                                                }</span>
+
+                                                <span class="cov0" title="0">delete(steps, xpath)
+                                                return true, nil</span>
+                                        }
+                                }
+                        }
+
+                        <span class="cov0" title="0">return false, nil</span>
+                }); err != nil <span class="cov0" title="0">{
+                        return nil, err
+                }</span>
+        }
+
+        <span class="cov0" title="0">sessionID, err := driver.GetCookie("api_session")
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, errors.Wrap(err, "session cookie not found")
+        }</span>
+
+        <span class="cov0" title="0">return &amp;Session{
+                ID: sessionID.Value,
+        }, nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file1" style="display: none">package tinkoff
 
 import "context"
 
@@ -99,7 +259,7 @@ func getAuthorizer(ctx context.Context) Authorizer <span class="cov0" title="0">
 }</span>
 </pre>
 		
-		<pre class="file" id="file1" style="display: none">package tinkoff
+		<pre class="file" id="file2" style="display: none">package tinkoff
 
 import (
         "context"
@@ -145,12 +305,14 @@ type ClientParams struct {
         Credential     Credential     `validate:"required"`
         SessionStorage SessionStorage `validate:"required"`
 
+        AuthFlow  AuthFlow
         Transport http.RoundTripper
 }
 
 type Client struct {
-        credential   Credential
         httpClient   *http.Client
+        authFlow     AuthFlow
+        credential   Credential
         session      *based.WriteThroughCached[*Session]
         rateLimiters map[string]based.Locker
         mu           based.RWMutex
@@ -161,12 +323,18 @@ func NewClient(params ClientParams) (*Client, error) <span class="cov0" title="0
                 return nil, err
         }</span>
 
-        <span class="cov0" title="0">c := &amp;Client{
-                credential: params.Credential,
+        <span class="cov0" title="0">authFlow := params.AuthFlow
+        if authFlow == nil </span><span class="cov0" title="0">{
+                authFlow = ApiAuthFlow
+        }</span>
+
+        <span class="cov0" title="0">return &amp;Client{
                 httpClient: &amp;http.Client{
                         Transport: params.Transport,
                 },
-                session: based.NewWriteThroughCached[string, *Session](
+                authFlow:   authFlow,
+                credential: params.Credential,
+                session: based.NewWriteThroughCached(
                         based.WriteThroughCacheStorageFunc[string, *Session]{
                                 LoadFn:   params.SessionStorage.LoadSession,
                                 UpdateFn: params.SessionStorage.UpdateSession,
@@ -179,9 +347,7 @@ func NewClient(params ClientParams) (*Client, error) <span class="cov0" title="0
                                 based.Semaphore(params.Clock, 75, 11*time.Minute),
                         },
                 },
-        }
-
-        return c, nil</span>
+        }, nil</span>
 }
 
 func (c *Client) Ping(ctx context.Context) <span class="cov0" title="0">{
@@ -198,7 +364,7 @@ func (c *Client) Ping(ctx context.Context) <span class="cov0" title="0">{
 }
 
 func (c *Client) AccountsLightIb(ctx context.Context) (AccountsLightIbOut, error) <span class="cov0" title="0">{
-        resp, err := executeCommon[AccountsLightIbOut](ctx, c, accountsLightIbIn{})
+        resp, err := executeCommon(ctx, c, accountsLightIbIn{})
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
@@ -207,7 +373,7 @@ func (c *Client) AccountsLightIb(ctx context.Context) (AccountsLightIbOut, error
 }
 
 func (c *Client) Statements(ctx context.Context, in *StatementsIn) (StatementsOut, error) <span class="cov0" title="0">{
-        resp, err := executeCommon[StatementsOut](ctx, c, in)
+        resp, err := executeCommon(ctx, c, in)
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
@@ -216,7 +382,7 @@ func (c *Client) Statements(ctx context.Context, in *StatementsIn) (StatementsOu
 }
 
 func (c *Client) AccountRequisites(ctx context.Context, in *AccountRequisitesIn) (*AccountRequisitesOut, error) <span class="cov0" title="0">{
-        resp, err := executeCommon[*AccountRequisitesOut](ctx, c, in)
+        resp, err := executeCommon(ctx, c, in)
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
@@ -225,7 +391,7 @@ func (c *Client) AccountRequisites(ctx context.Context, in *AccountRequisitesIn)
 }
 
 func (c *Client) Operations(ctx context.Context, in *OperationsIn) (OperationsOut, error) <span class="cov0" title="0">{
-        resp, err := executeCommon[OperationsOut](ctx, c, in)
+        resp, err := executeCommon(ctx, c, in)
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
@@ -234,7 +400,7 @@ func (c *Client) Operations(ctx context.Context, in *OperationsIn) (OperationsOu
 }
 
 func (c *Client) ShoppingReceipt(ctx context.Context, in *ShoppingReceiptIn) (*ShoppingReceiptOut, error) <span class="cov0" title="0">{
-        resp, err := executeCommon[ShoppingReceiptOut](ctx, c, in)
+        resp, err := executeCommon(ctx, c, in)
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
@@ -243,7 +409,7 @@ func (c *Client) ShoppingReceipt(ctx context.Context, in *ShoppingReceiptIn) (*S
 }
 
 func (c *Client) ClientOfferEssences(ctx context.Context) (ClientOfferEssencesOut, error) <span class="cov0" title="0">{
-        resp, err := executeCommon[ClientOfferEssencesOut](ctx, c, clientOfferEssencesIn{})
+        resp, err := executeCommon(ctx, c, clientOfferEssencesIn{})
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
@@ -252,19 +418,19 @@ func (c *Client) ClientOfferEssences(ctx context.Context) (ClientOfferEssencesOu
 }
 
 func (c *Client) InvestOperationTypes(ctx context.Context) (*InvestOperationTypesOut, error) <span class="cov0" title="0">{
-        return executeInvest[InvestOperationTypesOut](ctx, c, investOperationTypesIn{})
+        return executeInvest(ctx, c, investOperationTypesIn{})
 }</span>
 
 func (c *Client) InvestAccounts(ctx context.Context, in *InvestAccountsIn) (*InvestAccountsOut, error) <span class="cov0" title="0">{
-        return executeInvest[InvestAccountsOut](ctx, c, in)
+        return executeInvest(ctx, c, in)
 }</span>
 
 func (c *Client) InvestOperations(ctx context.Context, in *InvestOperationsIn) (*InvestOperationsOut, error) <span class="cov0" title="0">{
-        return executeInvest[InvestOperationsOut](ctx, c, in)
+        return executeInvest(ctx, c, in)
 }</span>
 
 func (c *Client) InvestCandles(ctx context.Context, in *InvestCandlesIn) (*InvestCandlesOut, error) <span class="cov0" title="0">{
-        resp, err := executeCommon[InvestCandlesOut](ctx, c, in)
+        resp, err := executeCommon(ctx, c, in)
         if err != nil </span><span class="cov0" title="0">{
                 return nil, err
         }</span>
@@ -294,15 +460,23 @@ func (c *Client) getSessionID(ctx context.Context) (string, error) <span class="
 }
 
 func (c *Client) ensureSessionID(ctx context.Context) (string, error) <span class="cov0" title="0">{
-        session, err := c.session.Get(ctx)
-        if err != nil </span><span class="cov0" title="0">{
-                return "", err
-        }</span>
+        var err error
+
+        session := getSession(ctx)
+        if session == nil </span><span class="cov0" title="0">{
+                session, err = c.session.Get(ctx)
+                if err != nil </span><span class="cov0" title="0">{
+                        return "", err
+                }</span>
+        }
 
         <span class="cov0" title="0">if session == nil </span><span class="cov0" title="0">{
                 if session, err = c.authorize(ctx); err != nil </span><span class="cov0" title="0">{
-                        _ = c.resetSessionID(ctx)
-                        return "", err
+                        return "", errors.Wrap(err, "authorize")
+                }</span>
+
+                <span class="cov0" title="0">if err = c.session.Update(ctx, session); err != nil </span><span class="cov0" title="0">{
+                        return "", errors.Wrap(err, "store new sessionid")
                 }</span>
         }
 
@@ -319,42 +493,7 @@ func (c *Client) authorize(ctx context.Context) (*Session, error) <span class="c
                 return nil, errors.New("authorizer is required, but not set")
         }</span>
 
-        <span class="cov0" title="0">var session *Session
-        if resp, err := executeCommon[sessionOut](ctx, c, sessionIn{}); err != nil </span><span class="cov0" title="0">{
-                return nil, errors.Wrap(err, "get new sessionid")
-        }</span> else<span class="cov0" title="0"> {
-                session = &amp;Session{ID: resp.Payload}
-                if err := c.session.Update(ctx, session); err != nil </span><span class="cov0" title="0">{
-                        return nil, errors.Wrap(err, "store new sessionid")
-                }</span>
-        }
-
-        <span class="cov0" title="0">if resp, err := executeCommon[signUpOut](ctx, c, phoneSignUpIn{Phone: c.credential.Phone}); err != nil </span><span class="cov0" title="0">{
-                return nil, errors.Wrap(err, "phone sign up")
-        }</span> else<span class="cov0" title="0"> {
-                code, err := authorizer.GetConfirmationCode(ctx, c.credential.Phone)
-                if err != nil </span><span class="cov0" title="0">{
-                        return nil, errors.Wrap(err, "get confirmation code")
-                }</span>
-
-                <span class="cov0" title="0">if _, err := executeCommon[confirmOut](ctx, c, confirmIn{
-                        InitialOperation:       "sign_up",
-                        InitialOperationTicket: resp.OperationTicket,
-                        ConfirmationData:       confirmationData{SMSBYID: code},
-                }); err != nil </span><span class="cov0" title="0">{
-                        return nil, errors.Wrap(err, "submit confirmation code")
-                }</span>
-        }
-
-        <span class="cov0" title="0">if _, err := executeCommon[signUpOut](ctx, c, passwordSignUpIn{Password: c.credential.Password}); err != nil </span><span class="cov0" title="0">{
-                return nil, errors.Wrap(err, "password sign up")
-        }</span>
-
-        <span class="cov0" title="0">if _, err := executeCommon[levelUpOut](ctx, c, levelUpIn{}); err != nil </span><span class="cov0" title="0">{
-                return nil, errors.Wrap(err, "level up")
-        }</span>
-
-        <span class="cov0" title="0">return session, nil</span>
+        <span class="cov0" title="0">return c.authFlow.authorize(ctx, c, authorizer)</span>
 }
 
 func (c *Client) ping(ctx context.Context) error <span class="cov0" title="0">{
@@ -364,7 +503,7 @@ func (c *Client) ping(ctx context.Context) error <span class="cov0" title="0">{
                 return err
         }</span>
 
-        <span class="cov0" title="0">out, err := executeCommon[pingOut](ctx, c, pingIn{})
+        <span class="cov0" title="0">out, err := executeCommon(ctx, c, pingIn{})
         if err != nil </span><span class="cov0" title="0">{
                 return errors.Wrap(err, "ping")
         }</span>
@@ -447,7 +586,7 @@ func executeInvest[R any](ctx context.Context, c *Client, in investExchange[R]) 
                 }</span> else<span class="cov0" title="0"> if err := json.Unmarshal(body, &amp;investErr); err != nil </span><span class="cov0" title="0">{
                         return nil, errors.New(ellipsis(body))
                 }</span> else<span class="cov0" title="0"> {
-                        if investErr.ErrorCode == "404" </span><span class="cov0" title="0">{
+                        if investErr.ErrorCode == "404" || investErr.ErrorCode == "Forbidden" </span><span class="cov0" title="0">{
                                 // this may be due to expired sessionid, try to check it
                                 if err := c.ping(ctx); errors.Is(err, errUnauthorized) </span><span class="cov0" title="0">{
                                         retry := &amp;retryStrategy{
@@ -464,7 +603,7 @@ func executeInvest[R any](ctx context.Context, c *Client, in investExchange[R]) 
                                                 return nil, errors.Wrap(err, "authorize")
                                         }</span>
 
-                                        <span class="cov0" title="0">return executeInvest[R](ctx, c, in)</span>
+                                        <span class="cov0" title="0">return executeInvest(ctx, c, in)</span>
                                 }
                         }
 
@@ -612,7 +751,7 @@ func executeCommon[R any](ctx context.Context, c *Client, in commonExchange[R]) 
                 case retryErr != nil:<span class="cov0" title="0">
                         return nil, retryErr</span>
                 default:<span class="cov0" title="0">
-                        return executeCommon[R](ctx, c, in)</span>
+                        return executeCommon(ctx, c, in)</span>
                 }
         }
 
@@ -620,7 +759,7 @@ func executeCommon[R any](ctx context.Context, c *Client, in commonExchange[R]) 
 }
 </pre>
 		
-		<pre class="file" id="file2" style="display: none">package tinkoff
+		<pre class="file" id="file3" style="display: none">package tinkoff
 
 import (
         "context"
@@ -1279,13 +1418,15 @@ type ClientOfferEssences struct {
 type ClientOfferEssencesOut = []ClientOfferEssences
 </pre>
 		
-		<pre class="file" id="file3" style="display: none">package main
+		<pre class="file" id="file4" style="display: none">package main
 
 import (
         "bufio"
         "context"
         "encoding/json"
         "fmt"
+        "net/http"
+        "net/http/httputil"
         "os"
         "path/filepath"
         "strings"
@@ -1392,6 +1533,33 @@ func (a authorizer) GetConfirmationCode(ctx context.Context, phone string) (stri
         <span class="cov0" title="0">return strings.Trim(text, " \n\t\v"), nil</span>
 }
 
+type httpTransport struct {
+        client http.Client
+}
+
+func (t *httpTransport) RoundTrip(req *http.Request) (*http.Response, error) <span class="cov0" title="0">{
+        reqData, err := httputil.DumpRequestOut(req, true)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, errors.Wrap(err, "dump request")
+        }</span>
+
+        <span class="cov0" title="0">fmt.Println(string(reqData))
+
+        resp, err := t.client.Do(req)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+
+        <span class="cov0" title="0">respData, err := httputil.DumpResponse(resp, true)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, errors.Wrap(err, "dump response")
+        }</span>
+
+        <span class="cov0" title="0">fmt.Println(string(respData))
+
+        return resp, nil</span>
+}
+
 func main() <span class="cov0" title="0">{
         var config struct {
                 Phone        string `env:"TINKOFF_PHONE,required"`
@@ -1413,6 +1581,8 @@ func main() <span class="cov0" title="0">{
                         Password: config.Password,
                 },
                 SessionStorage: jsonSessionStorage{path: config.SessionsFile},
+                Transport:      new(httpTransport),
+                AuthFlow:       new(tinkoff.SeleniumAuthFlow), // chromedriver --port=4444 --url-base=wd/hub --verbose
         })
 
         if err != nil </span><span class="cov0" title="0">{
@@ -1532,7 +1702,7 @@ func main() <span class="cov0" title="0">{
 }
 </pre>
 		
-		<pre class="file" id="file4" style="display: none">package tinkoff
+		<pre class="file" id="file5" style="display: none">package tinkoff
 
 import (
         "context"
@@ -1863,7 +2033,7 @@ type InvestCandlesOut struct {
 }
 </pre>
 		
-		<pre class="file" id="file5" style="display: none">package tinkoff
+		<pre class="file" id="file6" style="display: none">package tinkoff
 
 import (
         "context"
