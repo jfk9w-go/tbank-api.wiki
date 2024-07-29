@@ -171,7 +171,7 @@ func (f *SeleniumAuthFlow) authorize(ctx context.Context, c *Client, authorizer 
                 return nil, errors.Wrap(err, "maximize window")
         }</span>
 
-        <span class="cov0" title="0">if err := driver.Get("https://tinkoff.ru/auth/login"); err != nil </span><span class="cov0" title="0">{
+        <span class="cov0" title="0">if err := driver.Get(baseURL + "/login"); err != nil </span><span class="cov0" title="0">{
                 return nil, errors.Wrap(err, "open login page")
         }</span>
 
@@ -276,7 +276,8 @@ import (
 )
 
 const (
-        baseURL      = "https://www.tinkoff.ru/api"
+        baseURL      = "https://www.tbank.ru"
+        baseApiURL   = baseURL + "/api"
         pingInterval = time.Minute
 )
 
@@ -550,7 +551,7 @@ func executeInvest[R any](ctx context.Context, c *Client, in investExchange[R]) 
                 urlQuery.Set("sessionId", sessionID)
         }</span>
 
-        <span class="cov0" title="0">httpReq, err := http.NewRequest(http.MethodGet, baseURL+in.path(), nil)
+        <span class="cov0" title="0">httpReq, err := http.NewRequest(http.MethodGet, baseApiURL+in.path(), nil)
         if err != nil </span><span class="cov0" title="0">{
                 return nil, errors.Wrap(err, "create http request")
         }</span>
@@ -664,7 +665,7 @@ func executeCommon[R any](ctx context.Context, c *Client, in commonExchange[R]) 
                 return nil, errors.Wrap(err, "encode form values")
         }</span>
 
-        <span class="cov0" title="0">httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+in.path(), strings.NewReader(reqBody.Encode()))
+        <span class="cov0" title="0">httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, baseApiURL+in.path(), strings.NewReader(reqBody.Encode()))
         if err != nil </span><span class="cov0" title="0">{
                 return nil, errors.Wrap(err, "create request")
         }</span>
