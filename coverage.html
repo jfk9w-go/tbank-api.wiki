@@ -228,7 +228,7 @@ func (f *SeleniumAuthFlow) authorize(ctx context.Context, c *Client, authorizer 
                 }</span>
         }
 
-        <span class="cov0" title="0">sessionID, err := driver.GetCookie("api_session")
+        <span class="cov0" title="0">sessionID, err := driver.GetCookie("psid")
         if err != nil </span><span class="cov0" title="0">{
                 return nil, errors.Wrap(err, "session cookie not found")
         }</span>
