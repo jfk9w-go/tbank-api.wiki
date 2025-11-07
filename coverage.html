@@ -3,7 +3,7 @@
 <html>
 	<head>
 		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-		<title>v2: Go Coverage Report</title>
+		<title>tbank-api: Go Coverage Report</title>
 		<style>
 			body {
 				background: black;
@@ -55,19 +55,19 @@
 			<div id="nav">
 				<select id="files">
 				
-				<option value="file0">github.com/jfk9w-go/tinkoff-api/v2/auth_flow.go (0.0%)</option>
+				<option value="file0">github.com/jfk9w-go/tbank-api/auth_flow.go (0.0%)</option>
 				
-				<option value="file1">github.com/jfk9w-go/tinkoff-api/v2/authorizer.go (0.0%)</option>
+				<option value="file1">github.com/jfk9w-go/tbank-api/authorizer.go (0.0%)</option>
 				
-				<option value="file2">github.com/jfk9w-go/tinkoff-api/v2/client.go (0.0%)</option>
+				<option value="file2">github.com/jfk9w-go/tbank-api/client.go (0.0%)</option>
 				
-				<option value="file3">github.com/jfk9w-go/tinkoff-api/v2/common.go (0.0%)</option>
+				<option value="file3">github.com/jfk9w-go/tbank-api/common.go (0.0%)</option>
 				
-				<option value="file4">github.com/jfk9w-go/tinkoff-api/v2/example/main.go (0.0%)</option>
+				<option value="file4">github.com/jfk9w-go/tbank-api/example/main.go (0.0%)</option>
 				
-				<option value="file5">github.com/jfk9w-go/tinkoff-api/v2/invest.go (0.0%)</option>
+				<option value="file5">github.com/jfk9w-go/tbank-api/invest.go (0.0%)</option>
 				
-				<option value="file6">github.com/jfk9w-go/tinkoff-api/v2/retry.go (0.0%)</option>
+				<option value="file6">github.com/jfk9w-go/tbank-api/retry.go (0.0%)</option>
 				
 				</select>
 			</div>
@@ -266,8 +266,6 @@ import (
         "encoding/json"
         "io"
         "net/http"
-        "net/url"
-        "strings"
         "time"
 
         "github.com/google/go-querystring/query"
@@ -665,24 +663,19 @@ func executeCommon[R any](ctx context.Context, c *Client, in commonExchange[R]) 
                 return nil, errors.Wrap(err, "encode form values")
         }</span>
 
-        <span class="cov0" title="0">method := http.MethodPost
-        if _, ok := any(in).(clientOfferEssencesIn); ok </span><span class="cov0" title="0">{
-                method = http.MethodGet
-        }</span>
-
-        <span class="cov0" title="0">httpReq, err := http.NewRequestWithContext(ctx, method, baseApiURL+in.path(), strings.NewReader(reqBody.Encode()))
+        <span class="cov0" title="0">method := http.MethodGet
+        httpReq, err := http.NewRequestWithContext(ctx, method, baseApiURL+in.path(), nil)
         if err != nil </span><span class="cov0" title="0">{
                 return nil, errors.Wrap(err, "create request")
         }</span>
 
-        <span class="cov0" title="0">urlQuery := make(url.Values)
-        urlQuery.Set("origin", "web,ib5,platform")
+        <span class="cov0" title="0">reqBody.Set("origin", "web,ib5,platform")
         if sessionID != "" </span><span class="cov0" title="0">{
-                urlQuery.Set("sessionid", sessionID)
+                reqBody.Set("sessionid", sessionID)
         }</span>
 
-        <span class="cov0" title="0">httpReq.URL.RawQuery = urlQuery.Encode()
-        httpReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+        <span class="cov0" title="0">httpReq.URL.RawQuery = reqBody.Encode()
+        httpReq.Header.Set("Content-Type", "application/json")
 
         httpResp, err := c.httpClient.Do(httpReq)
         if err != nil </span><span class="cov0" title="0">{
@@ -1444,14 +1437,14 @@ import (
         "github.com/jfk9w-go/based"
         "github.com/pkg/errors"
 
-        "github.com/jfk9w-go/tinkoff-api/v2"
+        tbank "github.com/jfk9w-go/tbank-api"
 )
 
 type jsonSessionStorage struct {
         path string
 }
 
-func (s jsonSessionStorage) LoadSession(ctx context.Context, phone string) (*tinkoff.Session, error) <span class="cov0" title="0">{
+func (s jsonSessionStorage) LoadSession(ctx context.Context, phone string) (*tbank.Session, error) <span class="cov0" title="0">{
         file, err := s.open(os.O_RDONLY)
         if err != nil </span><span class="cov0" title="0">{
                 if errors.Is(err, os.ErrNotExist) </span><span class="cov0" title="0">{
@@ -1462,7 +1455,7 @@ func (s jsonSessionStorage) LoadSession(ctx context.Context, phone string) (*tin
         }
 
         <span class="cov0" title="0">defer file.Close()
-        contents := make(map[string]tinkoff.Session)
+        contents := make(map[string]tbank.Session)
         if err := json.NewDecoder(file).Decode(&amp;contents); err != nil </span><span class="cov0" title="0">{
                 return nil, errors.Wrap(err, "decode json")
         }</span>
@@ -1474,7 +1467,7 @@ func (s jsonSessionStorage) LoadSession(ctx context.Context, phone string) (*tin
         <span class="cov0" title="0">return nil, nil</span>
 }
 
-func (s jsonSessionStorage) UpdateSession(ctx context.Context, phone string, session *tinkoff.Session) error <span class="cov0" title="0">{
+func (s jsonSessionStorage) UpdateSession(ctx context.Context, phone string, session *tbank.Session) error <span class="cov0" title="0">{
         file, err := s.open(os.O_RDWR | os.O_CREATE)
         if err != nil </span><span class="cov0" title="0">{
                 return err
@@ -1485,7 +1478,7 @@ func (s jsonSessionStorage) UpdateSession(ctx context.Context, phone string, ses
                 return errors.Wrap(err, "stat")
         }</span>
 
-        <span class="cov0" title="0">contents := make(map[string]tinkoff.Session)
+        <span class="cov0" title="0">contents := make(map[string]tbank.Session)
         if stat.Size() &gt; 0 </span><span class="cov0" title="0">{
                 if err := json.NewDecoder(file).Decode(&amp;contents); err != nil </span><span class="cov0" title="0">{
                         return errors.Wrap(err, "decode json")
@@ -1568,9 +1561,9 @@ func (t *httpTransport) RoundTrip(req *http.Request) (*http.Response, error) <sp
 
 func main() <span class="cov0" title="0">{
         var config struct {
-                Phone        string `env:"TINKOFF_PHONE,required"`
-                Password     string `env:"TINKOFF_PASSWORD,required"`
-                SessionsFile string `env:"TINKOFF_SESSIONS_FILE,required"`
+                Phone        string `env:"TBANK_PHONE,required"`
+                Password     string `env:"TBANK_PASSWORD,required"`
+                SessionsFile string `env:"TBANK_SESSIONS_FILE,required"`
         }
 
         if err := env.Parse(&amp;config); err != nil </span><span class="cov0" title="0">{
@@ -1580,22 +1573,22 @@ func main() <span class="cov0" title="0">{
         <span class="cov0" title="0">ctx, cancel := context.WithCancel(context.Background())
         defer cancel()
 
-        client, err := tinkoff.NewClient(tinkoff.ClientParams{
+        client, err := tbank.NewClient(tbank.ClientParams{
                 Clock: based.StandardClock,
-                Credential: tinkoff.Credential{
+                Credential: tbank.Credential{
                         Phone:    config.Phone,
                         Password: config.Password,
                 },
                 SessionStorage: jsonSessionStorage{path: config.SessionsFile},
                 Transport:      new(httpTransport),
-                AuthFlow:       new(tinkoff.SeleniumAuthFlow),
+                AuthFlow:       new(tbank.SeleniumAuthFlow),
         })
 
         if err != nil </span><span class="cov0" title="0">{
                 panic(err)</span>
         }
 
-        <span class="cov0" title="0">ctx = tinkoff.WithAuthorizer(ctx, authorizer{})
+        <span class="cov0" title="0">ctx = tbank.WithAuthorizer(ctx, authorizer{})
 
         investOperationTypes, err := client.InvestOperationTypes(ctx)
         if err != nil </span><span class="cov0" title="0">{
@@ -1608,7 +1601,7 @@ func main() <span class="cov0" title="0">{
                 break</span>
         }
 
-        <span class="cov0" title="0">investAccounts, err := client.InvestAccounts(ctx, &amp;tinkoff.InvestAccountsIn{
+        <span class="cov0" title="0">investAccounts, err := client.InvestAccounts(ctx, &amp;tbank.InvestAccountsIn{
                 Currency: "RUB",
         })
 
@@ -1620,7 +1613,7 @@ func main() <span class="cov0" title="0">{
         for _, account := range investAccounts.Accounts.List </span><span class="cov0" title="0">{
                 spew.Dump(account)
 
-                investOperations, err := client.InvestOperations(ctx, &amp;tinkoff.InvestOperationsIn{
+                investOperations, err := client.InvestOperations(ctx, &amp;tbank.InvestOperationsIn{
                         From:            time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC),
                         To:              time.Now(),
                         Limit:           10,
@@ -1657,7 +1650,7 @@ func main() <span class="cov0" title="0">{
                         continue</span>
                 }
 
-                <span class="cov0" title="0">operations, err := client.Operations(ctx, &amp;tinkoff.OperationsIn{
+                <span class="cov0" title="0">operations, err := client.Operations(ctx, &amp;tbank.OperationsIn{
                         Account: account.Id,
                         Start:   time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC),
                         //End:     pointer.To(time.Now()),
@@ -1676,12 +1669,12 @@ func main() <span class="cov0" title="0">{
                         if pointer.Get(operation.HasShoppingReceipt) </span><span class="cov0" title="0">{
                                 spew.Dump(operation)
 
-                                receipt, err := client.ShoppingReceipt(ctx, &amp;tinkoff.ShoppingReceiptIn{
+                                receipt, err := client.ShoppingReceipt(ctx, &amp;tbank.ShoppingReceiptIn{
                                         OperationId: operation.Id,
                                 })
 
                                 switch </span>{
-                                case errors.Is(err, tinkoff.ErrNoDataFound):<span class="cov0" title="0">
+                                case errors.Is(err, tbank.ErrNoDataFound):<span class="cov0" title="0">
                                         continue</span>
                                 case err != nil:<span class="cov0" title="0">
                                         panic(err)</span>
